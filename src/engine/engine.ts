@@ -75,7 +75,9 @@ export class Engine {
             const canvas = document.createElement("canvas");
             this._container.appendChild(canvas);
 
-            const context = canvas.getContext(contextTypeFor(api));
+            // Browsers without WebGL2 still get the legacy WebGL path
+            const context = canvas.getContext(contextTypeFor(api))
+                ?? (api === API.WEBGL ? canvas.getContext("webgl") : null);
             if (!context) {
                 console.warn(`Failed to initialize ${api} context.`);
                 canvas.remove();
@@ -185,8 +187,7 @@ export class Engine {
 
     // Spawns a triangle at (x, y) in normalized device coordinates.
     spawn(x: number, y: number, size: number, color: vec4) {
-        const renderer = this.requireRenderer();
-        const renderable = new Renderable(renderer, [0, 0], [size / 3 * 2, size], color);
+        const renderable = new Renderable([0, 0], [size / 3 * 2, size], color);
         return this.add(new GameObject([x, y], renderable));
     }
 

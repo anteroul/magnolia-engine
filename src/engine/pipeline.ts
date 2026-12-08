@@ -1,6 +1,4 @@
-// Per-instance layout: pos (vec2), scale (vec2), color (vec4)
-export const INSTANCE_FLOATS = 8;
-export const INSTANCE_STRIDE = INSTANCE_FLOATS * 4;
+import { INSTANCE_STRIDE } from "./instance_data";
 
 export async function createRenderPipeline(device: GPUDevice, format: GPUTextureFormat, shaderModule?: GPUShaderModule): Promise<GPURenderPipeline> {
     const pipelineDescriptor: GPURenderPipelineDescriptor = {

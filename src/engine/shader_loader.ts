@@ -2,40 +2,49 @@ export function loadShaderWGPU(source: string, device: GPUDevice): GPUShaderModu
     return device.createShaderModule({ code: source });
 }
 
-// GLSL sources hold both stages, separated by a "//Fragment shader" marker
-export function loadShaderGL(source: string, gl: WebGL2RenderingContext | WebGLRenderingContext): WebGLProgram | null {
-    const [vertexShaderSource, fragmentShaderSource] = source.split("//Fragment shader");
+// GLSL sources hold both stages, separated by a "//Fragment shader" marker.
+// attributes[i] is bound to location i before linking.
+export function loadShaderGL(source: string, gl: WebGL2RenderingContext | WebGLRenderingContext, attributes: string[] = []): WebGLProgram | null {
+    // #version has to be the first thing in each stage
+    const [vertexShaderSource, fragmentShaderSource] = source.split("//Fragment shader").map(s => s.trim());
 
-    let vertexShader = gl.createShader(gl.VERTEX_SHADER);
+    const vertexShader = compileShader(gl, gl.VERTEX_SHADER, vertexShaderSource);
+    const fragmentShader = compileShader(gl, gl.FRAGMENT_SHADER, fragmentShaderSource);
+    if (!vertexShader || !fragmentShader) return null;
 
-    if (!vertexShader) {
-        console.log("SHADER_ERROR: Failed to create vertex shader!");
+    const program = gl.createProgram();
+    gl.attachShader(program, vertexShader);
+    gl.attachShader(program, fragmentShader);
+    attributes.forEach((name, location) => gl.bindAttribLocation(program, location, name));
+    gl.linkProgram(program);
+
+    // The program keeps the compiled stages alive
+    gl.deleteShader(vertexShader);
+    gl.deleteShader(fragmentShader);
+
+    if (!gl.getProgramParameter(program, gl.LINK_STATUS)) {
+        console.log("SHADER_ERROR: Failed to link shader program!", gl.getProgramInfoLog(program));
+        gl.deleteProgram(program);
+        return null;
+    }
+    return program;
+}
+
+function compileShader(gl: WebGL2RenderingContext | WebGLRenderingContext, type: GLenum, source: string) {
+    const shader = gl.createShader(type);
+    if (!shader) {
+        console.log("SHADER_ERROR: Failed to create shader!");
         return null;
     }
 
-    gl.shaderSource(vertexShader, vertexShaderSource);
-    gl.compileShader(vertexShader);
+    gl.shaderSource(shader, source);
+    gl.compileShader(shader);
 
-    let fragmentShader = gl.createShader(gl.FRAGMENT_SHADER);
-
-    if (!fragmentShader) {
-        console.log("SHADER_ERROR: Failed to create fragment shader!");
+    if (!gl.getShaderParameter(shader, gl.COMPILE_STATUS)) {
+        const stage = type === gl.VERTEX_SHADER ? "vertex" : "fragment";
+        console.log(`SHADER_ERROR: Failed to compile ${stage} shader!`, gl.getShaderInfoLog(shader));
+        gl.deleteShader(shader);
         return null;
     }
-
-    gl.shaderSource(fragmentShader, fragmentShaderSource);
-    gl.compileShader(fragmentShader);
-
-    let shader = gl.createProgram();
-
-    if (shader) {
-        gl.attachShader(shader, vertexShader);
-        gl.attachShader(shader, fragmentShader);
-        gl.linkProgram(shader);
-        return shader;
-    }
-
-    console.log("SHADER_ERROR: Failed to compile shader program!");
-    gl.deleteProgram(shader);
-    return null;
+    return shader;
 }

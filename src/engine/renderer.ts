@@ -1,10 +1,19 @@
-import { mat3 } from "gl-matrix";
-import { createRenderPipeline, INSTANCE_FLOATS } from "./pipeline";
+import { createRenderPipeline } from "./pipeline";
+import { INSTANCE_FLOATS, growCapacity, packInstances } from "./instance_data";
 import { Renderable } from "./renderable";
 import { SoftwareRasterizer } from "./software_rasterizer";
-import { loadShaderGL, loadShaderWGPU } from "./shader_loader";
+import { WebGLBatchRenderer } from "./webgl_batch";
+import { loadShaderWGPU } from "./shader_loader";
 import triangleInstancedWGSL from "./shaders/triangle_instanced.wgsl?raw";
-import triangleTMatGLSL from "./shaders/triangle_tMat.glsl?raw";
+
+// GPUCanvasContext is undefined in browsers without WebGPU, so instanceof alone would throw
+function isGPUContext(ctx: unknown): ctx is GPUCanvasContext {
+    return typeof GPUCanvasContext !== "undefined" && ctx instanceof GPUCanvasContext;
+}
+
+function isWebGL2Context(ctx: unknown): ctx is WebGL2RenderingContext {
+    return typeof WebGL2RenderingContext !== "undefined" && ctx instanceof WebGL2RenderingContext;
+}
 
 export class Renderer {
     private _canvas: HTMLCanvasElement;
@@ -19,7 +28,7 @@ export class Renderer {
     private _renderPassDescriptor!: GPURenderPassDescriptor;
     private _colorAttachment!: GPURenderPassColorAttachment;
     // WebGL rendering:
-    private _shaderProgram!: WebGLProgram | null;
+    private _batch: WebGLBatchRenderer | null = null;
     // Software rendering:
     private _rasterizer: SoftwareRasterizer | null = null;
 
@@ -37,7 +46,7 @@ export class Renderer {
     async init() {
         // Reset flag
         this.isDestroyed = false;
-        if (this._ctx! instanceof GPUCanvasContext) {
+        if (isGPUContext(this._ctx)) {
             // WebGPU initialization:
             if (!navigator.gpu) {
                 throw new Error("WebGPU not supported on this browser. Switching render mode to WebGL.");
@@ -79,13 +88,9 @@ export class Renderer {
                 };
                 this._renderPassDescriptor = { colorAttachments: [this._colorAttachment] };
 
-                if (this._ctx instanceof GPUCanvasContext) {
-                    const dpr = window.devicePixelRatio || 1;
-                    this._canvas.width = Math.floor(this._canvas.clientWidth * dpr);
-                    this._canvas.height = Math.floor(this._canvas.clientHeight * dpr);
-                } else {
-                    throw new Error("Failed to initialize WebGPU.");
-                }
+                const dpr = window.devicePixelRatio || 1;
+                this._canvas.width = Math.floor(this._canvas.clientWidth * dpr);
+                this._canvas.height = Math.floor(this._canvas.clientHeight * dpr);
             }
             // initialization finished
         } else if (this._ctx instanceof CanvasRenderingContext2D) {
@@ -95,117 +100,42 @@ export class Renderer {
             this._canvas.height = Math.floor(this._canvas.clientHeight * dpr);
             this._rasterizer = new SoftwareRasterizer(this._ctx, this._canvas.width, this._canvas.height);
             // initialization finished
-        } else {
+        } else if (this._ctx instanceof WebGLRenderingContext || isWebGL2Context(this._ctx)) {
             // WebGL initialization:
-            this._ctx = <WebGL2RenderingContext>this._canvas.getContext("webgl2");
+            const dpr = window.devicePixelRatio || 1;
+            this._canvas.width = Math.floor(this._canvas.clientWidth * dpr);
+            this._canvas.height = Math.floor(this._canvas.clientHeight * dpr);
+            this._ctx.viewport(0, 0, this._canvas.width, this._canvas.height);
 
-            if (!this._ctx) {
-                console.log("Failed to initialize WebGL2. Switching to legacy WebGL.");
-                this._ctx = <WebGLRenderingContext>this._canvas.getContext("experimental-webgl");
-            }
-
-            if (this._ctx instanceof WebGLRenderingContext || this._ctx instanceof WebGL2RenderingContext) {
-                const dpr = window.devicePixelRatio || 1;
-                this._canvas.width = Math.floor(this._canvas.clientWidth * dpr);
-                this._canvas.height = Math.floor(this._canvas.clientHeight * dpr);
-                this._ctx.viewport(0, 0, this._canvas.width, this._canvas.height);
-            } else {
-                throw new Error("Failed to initialize WebGL.");
-            }
-
-            this._shaderProgram = <WebGLProgram>loadShaderGL(triangleTMatGLSL, this._ctx);
+            this._batch = new WebGLBatchRenderer(this._ctx);
+            console.log("WebGL batch mode: " + this._batch.mode);
             // initialization finished
+        } else {
+            throw new Error("Unsupported rendering context.");
         }
         console.log(this.currentAPI + " initialized.");
     }
 
     render() {
-        if (!this.ctx) return; // Prevent crashes
-        const api = this.currentAPI;
-        if (api === "WebGPU") {
-            this.renderWebGPU();
-        } else if (api === "Software") {
+        if (!this.ctx || this.isDestroyed) return; // Prevent crashes
+        if (this._batch) {
+            this._batch.render(this.renderQueue);
+        } else if (this._rasterizer) {
             this.renderSoftware();
         } else {
-            // WebGL rendering:
-
-            if (!this.ctxGL) return; // Prevent crashes
-
-            const program = this.glProgram;
-            this.ctxGL.clearColor(0.0, 0.0, 0.0, 1.0);
-            this.ctxGL.clear(this.ctxGL.COLOR_BUFFER_BIT);
-
-            this.renderQueue.forEach((renderable) => {
-                if (this.isDestroyed) return;
-                /*
-                if (this.shader?.shader instanceof WebGLProgram && this.shader?.hasTMat()) {
-                    this.setPositionAttribute(this.ctxGL, renderable);
-                    this.setColorAttribute(this.ctxGL, renderable);
-                    this.ctxGL.useProgram(program);
-
-                    const translationMatrix = mat3.create();
-                    mat3.translate(translationMatrix, translationMatrix, renderable.position);
-
-                    // Update uniform matrix
-                    this.ctxGL.uniformMatrix3fv(
-                        this.ctxGL.getUniformLocation(program, "uTranslationMatrix"),
-                        false,
-                        translationMatrix
-                    );
-                    this.ctxGL.drawArrays(this.ctxGL.TRIANGLES, 0, renderable.vertexCount);
-                } else {
-                    this.ctxGL.bindBuffer(this.ctxGL.ARRAY_BUFFER, <WebGLBuffer>renderable.glVertexBuffer);
-                    this.ctxGL.bufferData(this.ctxGL.ARRAY_BUFFER, renderable.vertexData, this.ctxGL.DYNAMIC_DRAW); // Use DYNAMIC_DRAW
-                    this.setPositionAttribute(this.ctxGL, renderable);
-                    this.setColorAttribute(this.ctxGL, renderable);
-                    this.ctxGL.useProgram(program);
-                    this.ctxGL.drawArrays(this.ctxGL.TRIANGLES, 0, renderable.vertexCount);
-                }
-                */
-                this.setPositionAttribute(this.ctxGL, renderable);
-                this.setColorAttribute(this.ctxGL, renderable);
-                this.ctxGL.useProgram(program);
-
-                const translationMatrix = mat3.create();
-                mat3.translate(translationMatrix, translationMatrix, renderable.position);
-
-                // Update uniform matrix
-                this.ctxGL.uniformMatrix3fv(
-                    this.ctxGL.getUniformLocation(program, "uTranslationMatrix"),
-                    false,
-                    <Float32Array>translationMatrix
-                );
-                this.ctxGL.drawArrays(this.ctxGL.TRIANGLES, 0, renderable.vertexCount);
-            });
+            this.renderWebGPU();
         }
     }
-
 
     // All triangles are drawn with a single instanced draw call
     private renderWebGPU() {
         const count = this.renderQueue.length;
         this.ensureInstanceCapacity(count);
-
-        const data = this._instanceData;
-        for (let i = 0; i < count; i++) {
-            const renderable = this.renderQueue[i];
-            const pos = renderable.position;
-            const scale = renderable.scale;
-            const color = renderable.color;
-            const o = i * INSTANCE_FLOATS;
-            data[o] = pos[0];
-            data[o + 1] = pos[1];
-            data[o + 2] = scale[0];
-            data[o + 3] = scale[1];
-            data[o + 4] = color[0];
-            data[o + 5] = color[1];
-            data[o + 6] = color[2];
-            data[o + 7] = color[3];
-        }
+        packInstances(this.renderQueue, this._instanceData);
 
         const device = this.device;
         if (count > 0) {
-            device.queue.writeBuffer(<GPUBuffer>this._instanceBuffer, 0, data, 0, count * INSTANCE_FLOATS);
+            device.queue.writeBuffer(<GPUBuffer>this._instanceBuffer, 0, this._instanceData, 0, count * INSTANCE_FLOATS);
         }
 
         this._colorAttachment.view = this.ctx.getCurrentTexture().createView();
@@ -225,8 +155,7 @@ export class Renderer {
         const needed = Math.max(count, 1) * INSTANCE_FLOATS;
         if (this._instanceBuffer && this._instanceData.length >= needed) return;
 
-        let capacity = Math.max(this._instanceData.length, 1024 * INSTANCE_FLOATS);
-        while (capacity < needed) capacity *= 2;
+        const capacity = growCapacity(this._instanceData.length, needed, 1024 * INSTANCE_FLOATS);
 
         this._instanceBuffer?.destroy();
         this._instanceData = new Float32Array(capacity);
@@ -247,44 +176,6 @@ export class Renderer {
         rasterizer.present();
     }
 
-    private setPositionAttribute(ctx: WebGL2RenderingContext | WebGLRenderingContext, renderable: Renderable) {
-        const numComponents = 2; // Number of values per vertex
-        const type = ctx.FLOAT; // 32-bit floats
-        const normalize = false;
-        const stride = 0; // Use the defaults
-        const offset = 0;
-
-        ctx.bindBuffer(ctx.ARRAY_BUFFER, <WebGLBuffer>renderable.glVertexBuffer);
-        ctx.vertexAttribPointer(
-            ctx.getAttribLocation(this.glProgram, "aVertexPosition"),
-            numComponents,
-            type,
-            normalize,
-            stride,
-            offset
-        );
-        ctx.enableVertexAttribArray(ctx.getAttribLocation(this.glProgram, "aVertexPosition"));
-    }
-
-    private setColorAttribute(ctx: WebGL2RenderingContext | WebGLRenderingContext, renderable: Renderable) {
-        const numComponents = 4;
-        const type = ctx.FLOAT;
-        const normalize = false;
-        const stride = 0;
-        const offset = 0;
-
-        ctx.bindBuffer(ctx.ARRAY_BUFFER, <WebGLBuffer>renderable.glColorBuffer);
-        ctx.vertexAttribPointer(
-            ctx.getAttribLocation(this.glProgram, "aVertexColor"),
-            numComponents,
-            type,
-            normalize,
-            stride,
-            offset
-        );
-        ctx.enableVertexAttribArray(ctx.getAttribLocation(this.glProgram, "aVertexColor"));
-    }
-
     get ctx() {
         return <GPUCanvasContext>this._ctx;
     }
@@ -302,9 +193,9 @@ export class Renderer {
     }
 
     get currentAPI() {
-        if (navigator.gpu && this._ctx instanceof GPUCanvasContext)
+        if (navigator.gpu && isGPUContext(this._ctx))
             return "WebGPU";
-        else if (this._ctx instanceof WebGL2RenderingContext)
+        else if (isWebGL2Context(this._ctx))
             return "WebGL";
         else if (this._ctx instanceof WebGLRenderingContext)
             return "Legacy WebGL";
@@ -322,10 +213,6 @@ export class Renderer {
         return <GPURenderPipeline>this._pipeline;
     }
 
-    get glProgram() {
-        return <WebGLProgram>this._shaderProgram;
-    }
-
     destroy() {
         console.log("Destroying renderer...");
         this.isDestroyed = true; // Prevent further rendering
@@ -337,7 +224,7 @@ export class Renderer {
 
         this.renderQueue.length = 0; // Clear render queue
 
-        if (navigator.gpu && this._ctx instanceof GPUCanvasContext) {
+        if (isGPUContext(this._ctx)) {
             console.log("Cleaning up WebGPU resources...");
             this._instanceBuffer?.destroy();
             this._instanceBuffer = null;
@@ -346,12 +233,10 @@ export class Renderer {
             this._textureFormat = null;
             this._device = null;
             this._adapter = null;
-        } else if (this._ctx instanceof WebGLRenderingContext || this._ctx instanceof WebGL2RenderingContext) {
+        } else if (this._batch) {
             console.log("Cleaning up WebGL resources...");
-            if (this._shaderProgram) {
-                this._ctx.deleteProgram(this._shaderProgram);
-                this._shaderProgram = null;
-            }
+            this._batch.destroy();
+            this._batch = null;
         } else if (this._ctx instanceof CanvasRenderingContext2D) {
             console.log("Cleaning up software renderer resources...");
             this._rasterizer = null;
