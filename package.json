@@ -1,6 +1,6 @@
 {
   "name": "magnolia-engine",
-  "version": "0.5.3",
+  "version": "0.6.0",
   "description": "WebGPU/WebGL/software rendering engine",
   "type": "module",
   "main": "./lib/magnolia-engine.js",
