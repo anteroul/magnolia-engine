@@ -1,12 +1,9 @@
-export async function loadShaderWGPU(url: RequestInfo | URL, device: GPUDevice): Promise<GPUShaderModule> {
-    const response = await fetch(url);
-    const source = await response.text();
+export function loadShaderWGPU(source: string, device: GPUDevice): GPUShaderModule {
     return device.createShaderModule({ code: source });
 }
 
-export async function loadShaderGL(url: RequestInfo | URL, gl: WebGL2RenderingContext | WebGLRenderingContext): Promise<WebGLProgram | null> {
-    const response = await fetch(url);
-    const source = await response.text();
+// GLSL sources hold both stages, separated by a "//Fragment shader" marker
+export function loadShaderGL(source: string, gl: WebGL2RenderingContext | WebGLRenderingContext): WebGLProgram | null {
     const [vertexShaderSource, fragmentShaderSource] = source.split("//Fragment shader");
 
     let vertexShader = gl.createShader(gl.VERTEX_SHADER);

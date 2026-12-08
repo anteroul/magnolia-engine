@@ -21,36 +21,8 @@ export class Renderable {
     this._scale = size;
     this._color = color;
 
-    this._vertexData = new Float32Array([
-      this._position[0],
-      this._position[1] + this._scale[1] / 2,
-      this._position[0] - this._scale[0] / 2,
-      this._position[1] - this._scale[1] / 2,
-      this._position[0] + this._scale[0] / 2,
-      this._position[1] - this._scale[1] / 2,
-    ]);
-
-    this._colorData = new Float32Array([
-      this._color[0],
-      this._color[1],
-      this._color[2],
-      this._color[3],
-
-      this._color[0],
-      this._color[1],
-      this._color[2],
-      this._color[3],
-
-      this._color[0],
-      this._color[1],
-      this._color[2],
-      this._color[3],
-      
-      this._color[0],
-      this._color[1],
-      this._color[2],
-      this._color[3],
-    ]);
+    this._vertexData = this.generateVertexData();
+    this._colorData = this.generateColorData();
 
     const api = handle.currentAPI;
     if (api === "WebGL" || api === "Legacy WebGL") {

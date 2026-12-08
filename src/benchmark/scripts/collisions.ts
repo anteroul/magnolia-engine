@@ -1,5 +1,4 @@
-import { BehaviourScript } from "../core/behaviour_script";
-import { GameObject } from "../core/game_object";
+import { BehaviourScript, GameObject } from "../../engine";
 
 export class BorderCollision extends BehaviourScript {
     constructor(obj: GameObject) {

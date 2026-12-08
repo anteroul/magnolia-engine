@@ -1,6 +1,4 @@
-import { BehaviourScript } from "../core/behaviour_script";
-import { GameObject } from "../core/game_object";
-import { rand } from "../core/util";
+import { BehaviourScript, GameObject, rand } from "../../engine";
 import { vec2 } from "gl-matrix";
 
 export class WanderAround extends BehaviourScript {

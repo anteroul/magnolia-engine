@@ -3,6 +3,8 @@ import { createRenderPipeline, INSTANCE_FLOATS } from "./pipeline";
 import { Renderable } from "./renderable";
 import { SoftwareRasterizer } from "./software_rasterizer";
 import { loadShaderGL, loadShaderWGPU } from "./shader_loader";
+import triangleInstancedWGSL from "./shaders/triangle_instanced.wgsl?raw";
+import triangleTMatGLSL from "./shaders/triangle_tMat.glsl?raw";
 
 export class Renderer {
     private _canvas: HTMLCanvasElement;
@@ -13,7 +15,7 @@ export class Renderer {
     private _pipeline!: GPURenderPipeline | null;
     private _textureFormat!: GPUTextureFormat | null;
     private _instanceBuffer: GPUBuffer | null = null;
-    private _instanceData: Float32Array = new Float32Array(0);
+    private _instanceData: Float32Array<ArrayBuffer> = new Float32Array(0);
     private _renderPassDescriptor!: GPURenderPassDescriptor;
     private _colorAttachment!: GPURenderPassColorAttachment;
     // WebGL rendering:
@@ -65,9 +67,7 @@ export class Renderer {
                 this._pipeline = await createRenderPipeline(
                     this._device,
                     this._textureFormat,
-                    <GPUShaderModule>(
-                        await loadShaderWGPU("./shaders/triangle_instanced.wgsl", this._device)
-                    )
+                    loadShaderWGPU(triangleInstancedWGSL, this._device)
                 );
 
                 // Reused every frame; only the view changes
@@ -113,7 +113,7 @@ export class Renderer {
                 throw new Error("Failed to initialize WebGL.");
             }
 
-            this._shaderProgram = <WebGLProgram>await loadShaderGL("./shaders/triangle_tMat.glsl", this._ctx);
+            this._shaderProgram = <WebGLProgram>loadShaderGL(triangleTMatGLSL, this._ctx);
             // initialization finished
         }
         console.log(this.currentAPI + " initialized.");
@@ -173,7 +173,7 @@ export class Renderer {
                 this.ctxGL.uniformMatrix3fv(
                     this.ctxGL.getUniformLocation(program, "uTranslationMatrix"),
                     false,
-                    translationMatrix
+                    <Float32Array>translationMatrix
                 );
                 this.ctxGL.drawArrays(this.ctxGL.TRIANGLES, 0, renderable.vertexCount);
             });

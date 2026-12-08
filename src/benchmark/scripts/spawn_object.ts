@@ -1,21 +1,19 @@
-import { BehaviourScript } from "../core/behaviour_script";
-import { Input } from "../core/key_input";
-import { GameObject } from "../core/game_object";
+import { BehaviourScript, Engine, GameObject, Input, rand } from "../../engine";
 import { WanderAround } from "./behaviour";
-import { spawnObject } from "../app";
-import { rand } from "../core/util";
 
 export class SpawnObject extends BehaviourScript {
+    private engine: Engine;
     private range: number;
 
-    constructor(obj: GameObject, range: number) {
+    constructor(obj: GameObject, engine: Engine, range: number) {
         super(obj);
+        this.engine = engine;
         this.range = range;
     }
 
     update() {
-        if (Input.isKeyDown("Spacebar")) {
-            let obj = spawnObject(
+        if (Input.isKeyDown("Space")) {
+            let obj = this.engine.spawn(
                 rand(this.gameObject.position[0] - this.range, this.gameObject.position[0] + this.range),
                 rand(this.gameObject.position[1] - this.range, this.gameObject.position[1] + this.range),
                 rand(0.2, 0.5),
