@@ -1,6 +1,8 @@
-import { API, apiDropdownList } from './core/render_modes';
+import { API } from '../engine';
 import { GPU_BRAND } from './config';
 import { getGPUTier, TierResult } from 'detect-gpu';
+
+export const apiDropdownList = document.getElementById("apiSelect") as HTMLSelectElement;
 
 export function setupUI(onSettingsChanged: (api: API, triangles: number) => void) {
     const apiSelect = apiDropdownList;
@@ -53,4 +55,20 @@ export async function handleSystemInfoUI(systemInfo: HTMLElement) {
   const { brand, text } = await getSystemInfoText();
   systemInfo.textContent = "GPU: " + text;
   systemInfo.style.color = brandColors[brand] ?? "orange";
+}
+
+export async function detectGPUTier() {
+    try {
+        const result = await getGPUTier();
+        console.log("GPU tier:", result.tier, "| type:", result.type, "| gpu:", result.gpu ?? "unknown");
+        return result;
+    } catch (err) {
+        console.warn("GPU tier detection failed:", err);
+        return null;
+    }
+}
+
+export function getOSName(): string {
+    const platform = (navigator as any).userAgentData?.platform ?? navigator.platform ?? "unknown";
+    return platform;
 }

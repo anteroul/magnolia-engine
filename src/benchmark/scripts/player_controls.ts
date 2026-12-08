@@ -1,6 +1,4 @@
-import { BehaviourScript } from "../core/behaviour_script";
-import { GameObject } from "../core/game_object";
-import { Input } from "../core/key_input";
+import { BehaviourScript, GameObject, Input } from "../../engine";
 
 export class PlayerControls extends BehaviourScript {
     constructor(obj: GameObject) {

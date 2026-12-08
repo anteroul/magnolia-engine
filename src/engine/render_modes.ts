@@ -15,9 +15,8 @@ export function contextTypeFor(api: API) {
     }
 }
 
-export const apiDropdownList = document.getElementById("apiSelect") as HTMLSelectElement;
-
-export function setAPI_UI(api: string) {
+// Maps Renderer.currentAPI names back to the API they were created from
+export function apiFromName(api: string) {
     switch (api) {
         case ("Legacy WebGL"):
             return API.WEBGL;
