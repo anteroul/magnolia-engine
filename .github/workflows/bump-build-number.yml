@@ -1,9 +1,9 @@
 # .github/workflows/bump-build-number.yml
 name: Bump version
 
+# Disabled on push; can still be run by hand from the Actions tab
 on:
-  push:
-    branches: [main]
+  workflow_dispatch:
 
 jobs:
   bump-version:
